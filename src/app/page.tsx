@@ -1,8 +1,9 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { QuestionCard } from "@/components/question-card";
 import { QuestionForm } from "@/components/question-form";
 import { StatsPill } from "@/components/stats-pill";
@@ -13,8 +14,9 @@ import { cn } from "@/lib/utils";
 const PAGE_SIZE = 10;
 
 export default function Home() {
+  const [sortMode, setSortMode] = useState<"likes" | "recent">("likes");
   const { questions, loading, loadingMore, hasMore, error, loadMore } =
-    useQuestions(PAGE_SIZE);
+    useQuestions(PAGE_SIZE, sortMode);
   const spotlightRef = useRef<HTMLDivElement>(null);
 
   // 滑鼠跟隨光暈：直接寫 CSS var，零 React 介入
@@ -176,14 +178,32 @@ export default function Home() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.3 }}
-            className="flex items-baseline justify-between gap-3"
+            className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
           >
             <h2 className="font-display text-2xl tracking-tight sm:text-3xl">
               牆上的問題
             </h2>
-            <span className="text-[11px] uppercase tracking-wider text-muted-foreground">
-              依讚數排序 · 每頁 {PAGE_SIZE} 題
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                onClick={() => setSortMode("likes")}
+                variant={sortMode === "likes" ? "default" : "outline"}
+                size="sm"
+                className="text-xs"
+              >
+                依讚數 🔽
+              </Button>
+              <Button
+                onClick={() => setSortMode("recent")}
+                variant={sortMode === "recent" ? "default" : "outline"}
+                size="sm"
+                className="text-xs"
+              >
+                依時間 🆕
+              </Button>
+              <span className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                · 每頁 {PAGE_SIZE} 題
+              </span>
+            </div>
           </motion.div>
 
           {loading ? (
