@@ -7,11 +7,19 @@ import type { Question } from "@/types/database";
 
 const DEFAULT_PAGE_SIZE = 10;
 
-// 統一排序規則：先按讚數降冪，同讚數時新的在前
-function sortByLikes(list: Question[]): Question[] {
+type SortMode = "likes" | "recent";
+
+// 統一排序規則：支援兩種模式
+function sortQuestions(list: Question[], mode: SortMode = "likes"): Question[] {
   return [...list].sort((a, b) => {
-    if (b.likes !== a.likes) return b.likes - a.likes;
-    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    if (mode === "likes") {
+      // 先按讚數降冪，同讚數時新的在前
+      if (b.likes !== a.likes) return b.likes - a.likes;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    } else {
+      // "recent" 模式：按建立時間倒序（新的在前）
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    }
   });
 }
 
@@ -23,11 +31,15 @@ function sortByLikes(list: Question[]): Question[] {
  * - 不再 client 端二次排序，由 DB 與 hook 統一維持順序
  * - INSERT / UPDATE 後都重新排序，確保位置正確
  * - 用 idSet 去重避免分頁與 realtime 同時拿到同一筆
+ * - sortMode 改變時重置 offset，重新載入第一頁
  *
  * 已知代價：高讚題目按讚變動時可能在分頁邊界漂移，
  * 教學情境量級不大、可接受。
  */
-export function useQuestions(pageSize = DEFAULT_PAGE_SIZE) {
+export function useQuestions(
+  pageSize = DEFAULT_PAGE_SIZE,
+  sortMode: SortMode = "likes"
+) {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -71,14 +83,17 @@ export function useQuestions(pageSize = DEFAULT_PAGE_SIZE) {
       return true;
     });
 
-    setQuestions((prev) => sortByLikes([...prev, ...batch]));
+    setQuestions((prev) => sortQuestions([...prev, ...batch], sortMode));
     offsetRef.current = from + (data?.length ?? 0);
     setHasMore((data?.length ?? 0) === pageSize);
     setLoading(false);
     setLoadingMore(false);
-  }, [pageSize]);
+  }, [pageSize, sortMode]);
 
   useEffect(() => {
+    // sortMode 改變時重置分頁
+    offsetRef.current = 0;
+    idSetRef.current.clear();
     loadMore();
 
     const channel = supabase
@@ -90,8 +105,8 @@ export function useQuestions(pageSize = DEFAULT_PAGE_SIZE) {
           const next = payload.new as Question;
           if (idSetRef.current.has(next.id)) return;
           idSetRef.current.add(next.id);
-          // 新題依讚數插入正確位置（新題 likes=0 通常在最後一頁，但仍照規則排）
-          setQuestions((prev) => sortByLikes([next, ...prev]));
+          // 新題依目前排序模式插入正確位置
+          setQuestions((prev) => sortQuestions([next, ...prev], sortMode));
         }
       )
       .on(
@@ -101,7 +116,7 @@ export function useQuestions(pageSize = DEFAULT_PAGE_SIZE) {
           const next = payload.new as Question;
           // 按讚變動後重新排序，讓位置即時跟著動
           setQuestions((prev) =>
-            sortByLikes(prev.map((q) => (q.id === next.id ? next : q)))
+            sortQuestions(prev.map((q) => (q.id === next.id ? next : q)), sortMode)
           );
         }
       )
@@ -119,9 +134,9 @@ export function useQuestions(pageSize = DEFAULT_PAGE_SIZE) {
     return () => {
       supabase.removeChannel(channel);
     };
-    // 只在 mount 時跑一次；loadMore 因為 useCallback 穩定
+    // 當 sortMode 改變時重新訂閱
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [sortMode]);
 
   return { questions, loading, loadingMore, hasMore, error, loadMore };
 }
